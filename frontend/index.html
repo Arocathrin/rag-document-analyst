@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>RAG Document Analyst </title>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet"/>
+  <style>
+    :root {
+      --bg:        #060810;
+      --surface:   #0d1117;
+      --surface2:  #161b24;
+      --surface3:  #1e2535;
+      --border:    #1e2a3a;
+      --border2:   #2a3a50;
+      --cyan:      #00d4ff;
+      --purple:    #8b5cf6;
+      --green:     #10b981;
+      --red:       #ef4444;
+      --yellow:    #f59e0b;
+      --orange:    #f97316;
+      --text:      #e2e8f0;
+      --muted:     #64748b;
+      --muted2:    #94a3b8;
+      --font:      'Space Grotesk', sans-serif;
+      --mono:      'JetBrains Mono', monospace;
+    }
+    *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ── Animated background grid ── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0; z-index: 0;
+      background-image:
+        linear-gradient(rgba(0,212,255,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,212,255,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+    }
+
+    /* ── Header ── */
+    header {
+      position: sticky; top: 0; z-index: 100;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 2rem; height: 56px;
+      background: rgba(6,8,16,0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .logo {
+      display: flex; align-items: center; gap: 0.75rem;
+      font-size: 0.85rem; font-weight: 700; letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+    .logo-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--cyan);
+      box-shadow: 0 0 8px var(--cyan);
+      animation: pulse 2s ease-in-out infinite;
+    }
+    @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.5;transform:scale(0.8)} }
+
+    .header-right { display: flex; align-items: center; gap: 1rem; }
+    .version-badge {
+      font-size: 0.65rem; font-family: var(--mono);
+      background: rgba(0,212,255,0.08); color: var(--cyan);
+      padding: 0.25rem 0.7rem; border-radius: 999px;
+      border: 1px solid rgba(0,212,255,0.2);
+      letter-spacing: 0.1em;
+    }
+    .status-pill {
+      display: flex; align-items: center; gap: 0.4rem;
+      font-size: 0.7rem; font-family: var(--mono); color: var(--muted2);
+    }
+    .status-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--muted); transition: all 0.3s;
+    }
+    .status-dot.active { background: var(--green); box-shadow: 0 0 6px var(--green); }
+
+    /* ── Layout ── */
+    .app { display: grid; grid-template-columns: 280px 1fr; min-height: calc(100vh - 56px); position: relative; z-index: 1; }
+
+    /* ── Sidebar ── */
+    .sidebar {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 1.5rem 1.25rem;
+      display: flex; flex-direction: column; gap: 1.25rem;
+      overflow-y: auto;
+    }
+
+    .sidebar-section-label {
+      font-size: 0.6rem; font-family: var(--mono);
+      color: var(--muted); letter-spacing: 0.2em;
+      text-transform: uppercase;
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .sidebar-section-label::after {
+      content: ''; flex: 1; height: 1px; background: var(--border);
+    }
+
+    /* Upload zone */
+    .upload-zone {
+      position: relative;
+      border: 1.5px dashed var(--border2);
+      border-radius: 10px; padding: 1.25rem 1rem;
+      text-align: center; cursor: pointer;
+      transition: all 0.2s; color: var(--muted);
+      background: var(--surface2);
+    }
+    .upload-zone:hover { border-color: var(--cyan); color: var(--cyan); background: rgba(0,212,255,0.04); }
+    .upload-zone input { position:absolute; inset:0; opacity:0; cursor:pointer; width:100%; }
+    .upload-zone .u-icon { font-size: 1.75rem; margin-bottom: 0.4rem; }
+    .upload-zone p { font-size: 0.8rem; font-weight: 500; }
+    .upload-zone small { font-size: 0.7rem; color: var(--muted); }
+
+    .divider { display:flex; align-items:center; gap:0.5rem; color:var(--muted); font-size:0.72rem; }
+    .divider::before, .divider::after { content:''; flex:1; height:1px; background:var(--border); }
+
+    /* Buttons */
+    .btn {
+      width: 100%; padding: 0.75rem 1rem;
+      border-radius: 8px; border: none; cursor: pointer;
+      font-family: var(--font); font-size: 0.85rem; font-weight: 600;
+      transition: all 0.2s; display: flex; align-items: center;
+      justify-content: center; gap: 0.4rem;
+    }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none !important; }
+    .btn-cyan  { background: var(--cyan); color: #000; }
+    .btn-cyan:not(:disabled):hover  { background: #33ddff; transform: translateY(-1px); box-shadow: 0 4px 20px rgba(0,212,255,0.3); }
+    .btn-ghost { background: transparent; color: var(--muted2); border: 1px solid var(--border2); }
+    .btn-ghost:not(:disabled):hover { border-color: var(--cyan); color: var(--cyan); }
+    .btn-purple { background: var(--purple); color: #fff; }
+    .btn-purple:not(:disabled):hover { background: #7c3aed; transform: translateY(-1px); box-shadow: 0 4px 20px rgba(139,92,246,0.3); }
+    .btn-green { background: var(--green); color: #000; }
+    .btn-green:not(:disabled):hover { background: #059669; transform: translateY(-1px); }
+
+    /* Doc info card */
+    .doc-card {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 0.9rem;
+      font-size: 0.78rem; display: none;
+      animation: fadeIn 0.3s ease;
+    }
+    .doc-card.visible { display: block; }
+    .doc-card-name { color: var(--cyan); font-family: var(--mono); font-size: 0.75rem; font-weight: 600; margin-bottom: 0.3rem; word-break: break-all; }
+    .doc-card-meta { color: var(--muted); display: flex; gap: 0.75rem; flex-wrap: wrap; }
+    .doc-card-meta span { display: flex; align-items: center; gap: 0.25rem; }
+
+    /* Stats row */
+    .stats-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+    .stat-box {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 0.75rem; text-align: center;
+    }
+    .stat-box .num { font-size: 1.4rem; font-weight: 700; font-family: var(--mono); color: var(--cyan); }
+    .stat-box .lbl { font-size: 0.65rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.1em; margin-top: 0.1rem; }
+
+    /* About section */
+    .about-box {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 0.9rem;
+      font-size: 0.75rem; color: var(--muted2); line-height: 1.7;
+    }
+    .about-box strong { color: var(--cyan); }
+    .about-box .tech-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.6rem; }
+    .tech-tag {
+      font-family: var(--mono); font-size: 0.62rem;
+      background: var(--surface3); color: var(--purple);
+      padding: 0.2rem 0.5rem; border-radius: 4px;
+      border: 1px solid rgba(139,92,246,0.2);
+    }
+
+    /* ── Main content ── */
+    .main {
+      display: flex; flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Tabs */
+    .tab-bar {
+      display: flex; gap: 0; padding: 0 1.5rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+    .tab-btn {
+      padding: 0.9rem 1.25rem; background: none; border: none;
+      color: var(--muted); font-family: var(--font);
+      font-size: 0.82rem; font-weight: 500; cursor: pointer;
+      border-bottom: 2px solid transparent; margin-bottom: -1px;
+      transition: all 0.2s; display: flex; align-items: center; gap: 0.4rem;
+    }
+    .tab-btn:hover { color: var(--muted2); }
+    .tab-btn.active { color: var(--cyan); border-bottom-color: var(--cyan); }
+    .tab-count {
+      font-family: var(--mono); font-size: 0.65rem;
+      background: var(--surface3); padding: 0.1rem 0.4rem;
+      border-radius: 999px; min-width: 18px; text-align: center;
+    }
+
+    .tab-panel { display: none; flex: 1; overflow-y: auto; padding: 1.5rem; }
+    .tab-panel.active { display: block; }
+
+    /* ── Dashboard grid ── */
+    .summary-banner {
+      background: linear-gradient(135deg, rgba(0,212,255,0.06), rgba(139,92,246,0.06));
+      border: 1px solid rgba(0,212,255,0.15);
+      border-radius: 12px; padding: 1.25rem 1.5rem;
+      margin-bottom: 1.25rem;
+      font-size: 0.88rem; line-height: 1.8; color: var(--muted2);
+      border-left: 3px solid var(--cyan);
+    }
+    .summary-banner strong { color: var(--text); display: block; margin-bottom: 0.35rem; font-size: 0.7rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--cyan); }
+
+    .dash-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+
+    .dash-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; overflow: hidden;
+      animation: fadeIn 0.4s ease;
+    }
+    @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:translateY(0)} }
+
+    .dash-card-header {
+      padding: 0.85rem 1.1rem;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      background: var(--surface2);
+    }
+    .dash-card-title {
+      font-size: 0.68rem; font-weight: 600; letter-spacing: 0.14em;
+      text-transform: uppercase; display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dash-card-title .icon { font-size: 0.9rem; }
+    .item-count {
+      font-family: var(--mono); font-size: 0.65rem;
+      background: var(--surface3); color: var(--muted2);
+      padding: 0.15rem 0.5rem; border-radius: 999px;
+    }
+    .dash-card-body { padding: 0.85rem 1.1rem; }
+
+    /* Risk items */
+    .risk-row {
+      display: flex; align-items: flex-start; gap: 0.6rem;
+      padding: 0.6rem 0; border-bottom: 1px solid var(--border);
+      font-size: 0.82rem; line-height: 1.5;
+    }
+    .risk-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .sev {
+      font-size: 0.6rem; font-weight: 700; font-family: var(--mono);
+      padding: 0.2rem 0.45rem; border-radius: 4px; white-space: nowrap;
+      flex-shrink: 0; margin-top: 1px; letter-spacing: 0.05em;
+    }
+    .sev-High   { background: rgba(239,68,68,0.12);  color: #f87171; border: 1px solid rgba(239,68,68,0.25); }
+    .sev-Medium { background: rgba(245,158,11,0.12); color: #fbbf24; border: 1px solid rgba(245,158,11,0.25); }
+    .sev-Low    { background: rgba(16,185,129,0.12); color: #34d399; border: 1px solid rgba(16,185,129,0.25); }
+
+    .list-row {
+      display: flex; align-items: flex-start; gap: 0.6rem;
+      padding: 0.55rem 0; border-bottom: 1px solid var(--border);
+      font-size: 0.82rem; line-height: 1.5;
+    }
+    .list-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .list-bullet {
+      width: 5px; height: 5px; border-radius: 50%;
+      background: var(--cyan); flex-shrink: 0; margin-top: 6px;
+    }
+    .list-bullet.purple { background: var(--purple); }
+    .list-bullet.yellow { background: var(--yellow); }
+    .list-bullet.green  { background: var(--green); }
+
+    .pg {
+      font-family: var(--mono); font-size: 0.65rem;
+      color: var(--purple); background: rgba(139,92,246,0.1);
+      padding: 0.1rem 0.4rem; border-radius: 3px;
+      white-space: nowrap; flex-shrink: 0; margin-left: auto;
+    }
+
+    /* ── Q&A panel ── */
+    .qa-input-area {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 1rem; margin-bottom: 1rem;
+    }
+    .qa-row { display: flex; gap: 0.6rem; }
+    .qa-field {
+      flex: 1; background: var(--surface2);
+      border: 1px solid var(--border2); border-radius: 8px;
+      padding: 0.75rem 1rem; color: var(--text);
+      font-family: var(--font); font-size: 0.88rem;
+      outline: none; transition: border-color 0.2s; resize: none;
+      min-height: 44px; max-height: 120px;
+    }
+    .qa-field:focus { border-color: var(--cyan); }
+    .qa-field::placeholder { color: var(--muted); }
+    .qa-send {
+      background: var(--cyan); color: #000;
+      border: none; border-radius: 8px;
+      width: 44px; height: 44px; cursor: pointer;
+      font-size: 1.1rem; transition: all 0.2s;
+      display: flex; align-items: center; justify-content: center;
+      flex-shrink: 0;
+    }
+    .qa-send:hover { background: #33ddff; transform: scale(1.05); }
+    .qa-send:disabled { opacity: 0.4; cursor: not-allowed; transform: none; }
+
+    .quick-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.75rem; }
+    .chip {
+      background: var(--surface2); border: 1px solid var(--border2);
+      color: var(--muted2); padding: 0.3rem 0.75rem;
+      border-radius: 999px; font-size: 0.75rem; cursor: pointer;
+      transition: all 0.2s;
+    }
+    .chip:hover { border-color: var(--purple); color: var(--purple); background: rgba(139,92,246,0.06); }
+
+    /* Q&A messages */
+    .qa-messages { display: flex; flex-direction: column; gap: 1rem; }
+
+    .msg-user {
+      align-self: flex-end;
+      background: rgba(0,212,255,0.08);
+      border: 1px solid rgba(0,212,255,0.15);
+      border-radius: 12px 12px 2px 12px;
+      padding: 0.75rem 1rem;
+      max-width: 80%; font-size: 0.88rem;
+      color: var(--text); animation: fadeIn 0.2s ease;
+    }
+
+    .msg-ai {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 2px 12px 12px 12px;
+      overflow: hidden; max-width: 90%;
+      animation: fadeIn 0.3s ease;
+    }
+    .msg-ai-body {
+      padding: 0.9rem 1.1rem;
+      font-size: 0.85rem; line-height: 1.8; color: var(--muted2);
+      white-space: pre-wrap;
+    }
+    .msg-ai-body .cite {
+      display: inline-block;
+      font-family: var(--mono); font-size: 0.68rem;
+      color: var(--cyan); background: rgba(0,212,255,0.08);
+      padding: 0.05rem 0.35rem; border-radius: 3px;
+      border: 1px solid rgba(0,212,255,0.2);
+    }
+    .msg-ai-footer {
+      padding: 0.5rem 1.1rem;
+      border-top: 1px solid var(--border);
+      display: flex; align-items: center; gap: 1.5rem;
+      font-family: var(--mono); font-size: 0.67rem; color: var(--muted);
+      background: var(--surface2);
+    }
+    .msg-ai-footer span b { color: var(--muted2); }
+
+    .msg-thinking {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 2px 12px 12px 12px;
+      padding: 0.9rem 1.1rem; font-size: 0.85rem; color: var(--muted);
+      display: flex; align-items: center; gap: 0.5rem;
+    }
+    .dots { display: flex; gap: 4px; }
+    .dots span {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: var(--cyan); animation: bounce 1.2s ease-in-out infinite;
+    }
+    .dots span:nth-child(2) { animation-delay: 0.2s; }
+    .dots span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes bounce { 0%,80%,100%{transform:translateY(0)} 40%{transform:translateY(-6px)} }
+
+    /* ── Export panel ── */
+    .export-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .export-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 1.25rem;
+      display: flex; flex-direction: column; gap: 0.75rem;
+    }
+    .export-card h3 { font-size: 0.8rem; font-weight: 600; display: flex; align-items: center; gap: 0.4rem; }
+    .export-card p  { font-size: 0.78rem; color: var(--muted); line-height: 1.6; }
+
+    /* ── Empty state ── */
+    .empty {
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; padding: 4rem 2rem; text-align: center;
+      gap: 0.75rem; color: var(--muted);
+    }
+    .empty .e-icon { font-size: 2.5rem; opacity: 0.3; }
+    .empty p { font-size: 0.88rem; max-width: 320px; line-height: 1.7; }
+    .empty strong { color: var(--cyan); }
+
+    /* ── Loading bar ── */
+    .loading-bar {
+      height: 2px; width: 100%;
+      background: linear-gradient(90deg, var(--cyan), var(--purple), var(--cyan));
+      background-size: 200% 100%;
+      animation: shimmer 1.5s linear infinite;
+      border-radius: 2px; margin-bottom: 1rem;
+    }
+    @keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+
+    /* ── Toast ── */
+    #toast {
+      position: fixed; bottom: 1.5rem; right: 1.5rem; z-index: 999;
+      background: var(--surface2); border: 1px solid var(--border2);
+      color: var(--text); padding: 0.7rem 1.1rem;
+      border-radius: 8px; font-size: 0.82rem; font-family: var(--mono);
+      transform: translateY(80px); opacity: 0;
+      transition: all 0.3s cubic-bezier(.34,1.56,.64,1);
+      max-width: 360px; box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+    }
+    #toast.show { transform: translateY(0); opacity: 1; }
+
+    @media (max-width: 860px) {
+      .app { grid-template-columns: 1fr; }
+      .sidebar { border-right: none; border-bottom: 1px solid var(--border); }
+      .dash-grid { grid-template-columns: 1fr; }
+      .export-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Header -->
+<header>
+  <div class="logo">
+    <div class="logo-dot"></div>
+    DecodeLabs · RAG Analyst
+  </div>
+  <div class="header-right">
+    <div class="status-pill">
+      <div class="status-dot" id="statusDot"></div>
+      <span id="statusText">checking...</span>
+    </div>
+    <div class="version-badge">v2.0 · Groq</div>
+  </div>
+</header>
+
+<div class="app">
+
+  <!-- ── Sidebar ── -->
+  <aside class="sidebar">
+
+    <div class="sidebar-section-label">Document Source</div>
+
+    <label class="upload-zone">
+      <input type="file" id="fileInput" accept=".pdf"/>
+      <div class="u-icon">📄</div>
+      <p>Upload PDF</p>
+      <small>Click or drag & drop</small>
+    </label>
+
+    <div class="divider">or</div>
+
+    <button class="btn btn-ghost" onclick="loadDemo()">🗂 Load Sample Contract</button>
+
+    <div class="doc-card" id="docCard">
+      <div class="doc-card-name" id="docName">—</div>
+      <div class="doc-card-meta">
+        <span>📄 <span id="docPages">0</span> pages</span>
+        <span>✅ Ready</span>
+      </div>
+    </div>
+
+    <div class="stats-row" id="statsRow" style="display:none">
+      <div class="stat-box"><div class="num" id="statRisks">0</div><div class="lbl">Risks</div></div>
+      <div class="stat-box"><div class="num" id="statDates">0</div><div class="lbl">Dates</div></div>
+      <div class="stat-box"><div class="num" id="statPeople">0</div><div class="lbl">People</div></div>
+      <div class="stat-box"><div class="num" id="statQA">0</div><div class="lbl">Q&amp;As</div></div>
+    </div>
+
+    <div class="sidebar-section-label">Analysis</div>
+
+    <button class="btn btn-purple" id="dashBtn" onclick="runDashboard()" disabled>
+      📊 Extract Dashboard
+    </button>
+
+    <button class="btn btn-green" id="exportBtn" onclick="switchTab('export', document.querySelectorAll('.tab-btn')[2])" disabled>
+      ⬇ Export Results
+    </button>
+
+    <div class="sidebar-section-label">About</div>
+
+    <div class="about-box">
+      <strong>RAG Document Analyst</strong> simulates a
+      Retrieval-Augmented Generation pipeline — upload any legal or
+      technical PDF, extract structured intelligence, and ask questions
+      answered with <strong>exact page citations</strong>.
+      <div class="tech-tags">
+        <span class="tech-tag">Python</span>
+        <span class="tech-tag">Flask</span>
+        <span class="tech-tag">Groq LLM</span>
+        <span class="tech-tag">Llama 3.3</span>
+        <span class="tech-tag">PyPDF2</span>
+        <span class="tech-tag">RAG</span>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ── Main ── -->
+  <main class="main">
+
+    <div class="tab-bar">
+      <button class="tab-btn active" onclick="switchTab('dashboard',this)">📊 Dashboard</button>
+      <button class="tab-btn" onclick="switchTab('qa',this)">💬 Q&amp;A <span class="tab-count" id="qaCount">0</span></button>
+      <button class="tab-btn" onclick="switchTab('export',this)">⬇ Export</button>
+    </div>
+
+    <!-- DASHBOARD TAB -->
+    <div class="tab-panel active" id="tab-dashboard">
+      <div id="dashContent">
+        <div class="empty">
+          <div class="e-icon">🧠</div>
+          <p>Load a document then click <strong>Extract Dashboard</strong> to analyse risks, dates, stakeholders and key clauses — all with page citations.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Q&A TAB -->
+    <div class="tab-panel" id="tab-qa">
+      <div class="qa-input-area">
+        <div class="qa-row">
+          <textarea class="qa-field" id="qaField" rows="1"
+            placeholder="Ask anything about the document…"
+            onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendQuestion()}"
+            oninput="this.style.height='auto';this.style.height=this.scrollHeight+'px'"></textarea>
+          <button class="qa-send" id="qaSend" onclick="sendQuestion()" disabled title="Send (Enter)">➤</button>
+        </div>
+        <div class="quick-chips">
+          <span style="font-size:0.7rem;color:var(--muted);align-self:center">Try:</span>
+          <button class="chip" onclick="setQ('What are the payment terms?')">Payment terms</button>
+          <button class="chip" onclick="setQ('Who are the key stakeholders?')">Stakeholders</button>
+          <button class="chip" onclick="setQ('What are the termination conditions?')">Termination</button>
+          <button class="chip" onclick="setQ('What are the main risks?')">Risks</button>
+          <button class="chip" onclick="setQ('What is the contract duration?')">Duration</button>
+        </div>
+      </div>
+      <div class="qa-messages" id="qaMessages">
+        <div class="empty">
+          <div class="e-icon">💬</div>
+          <p>Load a document and ask a question. Every answer includes <strong>page number citations</strong> so you can verify instantly.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- EXPORT TAB -->
+    <div class="tab-panel" id="tab-export">
+      <div id="exportContent">
+        <div class="empty">
+          <div class="e-icon">⬇</div>
+          <p>Run the dashboard analysis first, then export your results as JSON or a full report.</p>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<div id="toast"></div>
+
+<script>
+  // ── State ────────────────────────────────────────────────
+  let docLoaded  = false;
+  let dashData   = null;
+  let qaHistory  = [];
+  let qaCount    = 0;
+
+  // ── Safe fetch (never crashes on HTML error pages) ───────
+  async function api(url, opts = {}) {
+    try {
+      const res  = await fetch(url, opts);
+      const text = await res.text();
+      try { return JSON.parse(text); }
+      catch (_) {
+        const title = text.match(/<title>(.*?)<\/title>/i);
+        return { error: title ? title[1] : 'Server error. Check your terminal.' };
+      }
+    } catch (e) {
+      return { error: `Cannot reach server: ${e.message}` };
+    }
+  }
+
+  // ── Toast ────────────────────────────────────────────────
+  function toast(msg, duration = 3500) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), duration);
+  }
+
+  // ── Tab switching ────────────────────────────────────────
+  function switchTab(name, el) {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    el.classList.add('active');
+    document.getElementById('tab-' + name).classList.add('active');
+  }
+
+  // ── Status check on load ─────────────────────────────────
+  window.addEventListener('load', async () => {
+    const data = await api('/api/status');
+    const dot  = document.getElementById('statusDot');
+    const txt  = document.getElementById('statusText');
+    if (data.key_set) {
+      dot.classList.add('active');
+      txt.textContent = 'Groq connected';
+    } else {
+      txt.textContent = 'API key missing';
+      toast('⚠️ GROQ_API_KEY not set in .env!', 6000);
+    }
+  });
+
+  // ── Enable controls once doc is loaded ──────────────────
+  function onDocLoaded(name, pages) {
+    docLoaded = true;
+    document.getElementById('docName').textContent  = name;
+    document.getElementById('docPages').textContent = pages;
+    document.getElementById('docCard').classList.add('visible');
+    document.getElementById('dashBtn').disabled = false;
+    document.getElementById('qaSend').disabled  = false;
+    document.getElementById('statsRow').style.display = 'grid';
+  }
+
+  // ── Load demo ────────────────────────────────────────────
+  async function loadDemo() {
+    toast('⏳ Loading sample contract…');
+    const d = await api('/api/load-demo', { method: 'POST' });
+    if (d.error) { toast('❌ ' + d.error); return; }
+    onDocLoaded(d.source, d.pages);
+    toast('✅ Sample contract loaded!');
+  }
+
+  // ── PDF upload ───────────────────────────────────────────
+  document.getElementById('fileInput').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    toast('⏳ Uploading…');
+    const form = new FormData();
+    form.append('file', file);
+    const d = await api('/api/upload', { method: 'POST', body: form });
+    if (d.error) { toast('❌ ' + d.error); return; }
+    onDocLoaded(d.source, d.pages);
+    toast(`✅ ${file.name} (${d.pages} pages) loaded!`);
+  });
+
+  // ── Run dashboard ────────────────────────────────────────
+  async function runDashboard() {
+    const btn = document.getElementById('dashBtn');
+    btn.disabled = true;
+    btn.innerHTML = '⏳ Analysing…';
+    document.getElementById('dashContent').innerHTML =
+      '<div class="loading-bar"></div><div class="empty"><p>Groq is reading and extracting structured intelligence…</p></div>';
+
+    const d = await api('/api/dashboard', { method: 'POST' });
+    btn.disabled = false;
+    btn.innerHTML = '📊 Extract Dashboard';
+
+    if (d.error) {
+      document.getElementById('dashContent').innerHTML =
+        `<div class="empty"><div class="e-icon">❌</div><p>${d.error}</p></div>`;
+      toast('❌ ' + d.error, 5000);
+      return;
+    }
+
+    dashData = d;
+    renderDashboard(d);
+    buildExport(d);
+    document.getElementById('exportBtn').disabled = false;
+
+    // Update sidebar stats
+    document.getElementById('statRisks').textContent  = (d.risks  || []).length;
+    document.getElementById('statDates').textContent  = (d.dates  || []).length;
+    document.getElementById('statPeople').textContent = (d.stakeholders || []).length;
+    document.getElementById('statQA').textContent     = qaCount;
+
+    toast('✅ Dashboard extracted!');
+  }
+
+  // ── Render dashboard ──────────────────────────────────────
+  function renderDashboard(d) {
+    const noItems = '<p style="color:var(--muted);font-size:0.8rem;padding:0.5rem 0">None found in document</p>';
+
+    const risks = (d.risks || []).map(r => `
+      <div class="risk-row">
+        <span class="sev sev-${r.severity||'Low'}">${r.severity||'?'}</span>
+        <span style="flex:1;color:var(--muted2)">${r.description||''}</span>
+        <span class="pg">p.${r.page||'?'}</span>
+      </div>`).join('') || noItems;
+
+    const dates = (d.dates || []).map(x => `
+      <div class="list-row">
+        <div class="list-bullet"></div>
+        <span style="flex:1;color:var(--muted2)"><b style="color:var(--text)">${x.date||'?'}</b> — ${x.event||''}</span>
+        <span class="pg">p.${x.page||'?'}</span>
+      </div>`).join('') || noItems;
+
+    const people = (d.stakeholders || []).map(s => `
+      <div class="list-row">
+        <div class="list-bullet purple"></div>
+        <span style="flex:1">
+          <b style="color:var(--text);font-size:0.83rem">${s.name||'?'}</b>
+          <br><small style="color:var(--muted)">${s.role||''}</small>
+        </span>
+        <span class="pg">p.${s.page||'?'}</span>
+      </div>`).join('') || noItems;
+
+    const clauses = (d.key_clauses || []).map(c => `
+      <div class="list-row">
+        <div class="list-bullet yellow"></div>
+        <span style="flex:1">
+          <b style="color:var(--text);font-size:0.83rem">${c.clause||'?'}</b>
+          <br><small style="color:var(--muted)">${c.summary||''}</small>
+        </span>
+        <span class="pg">p.${c.page||'?'}</span>
+      </div>`).join('') || noItems;
+
+    document.getElementById('dashContent').innerHTML = `
+      <div class="summary-banner">
+        <strong>📝 Document Summary</strong>
+        ${d.document_summary || 'No summary available.'}
+      </div>
+      <div class="dash-grid">
+        <div class="dash-card">
+          <div class="dash-card-header">
+            <div class="dash-card-title"><span class="icon">⚠️</span> Risks & Liabilities</div>
+            <span class="item-count">${(d.risks||[]).length}</span>
+          </div>
+          <div class="dash-card-body">${risks}</div>
+        </div>
+        <div class="dash-card">
+          <div class="dash-card-header">
+            <div class="dash-card-title"><span class="icon">📅</span> Key Dates</div>
+            <span class="item-count">${(d.dates||[]).length}</span>
+          </div>
+          <div class="dash-card-body">${dates}</div>
+        </div>
+        <div class="dash-card">
+          <div class="dash-card-header">
+            <div class="dash-card-title"><span class="icon">👥</span> Stakeholders</div>
+            <span class="item-count">${(d.stakeholders||[]).length}</span>
+          </div>
+          <div class="dash-card-body">${people}</div>
+        </div>
+        <div class="dash-card">
+          <div class="dash-card-header">
+            <div class="dash-card-title"><span class="icon">📌</span> Key Clauses</div>
+            <span class="item-count">${(d.key_clauses||[]).length}</span>
+          </div>
+          <div class="dash-card-body">${clauses}</div>
+        </div>
+      </div>`;
+  }
+
+  // ── Q&A ──────────────────────────────────────────────────
+  function setQ(q) {
+    document.getElementById('qaField').value = q;
+    switchTab('qa', document.querySelectorAll('.tab-btn')[1]);
+    document.getElementById('qaField').focus();
+  }
+
+  async function sendQuestion() {
+    if (!docLoaded) { toast('⚠️ Load a document first!'); return; }
+    const field = document.getElementById('qaField');
+    const q = field.value.trim();
+    if (!q) return;
+
+    // Clear empty state
+    const msgs = document.getElementById('qaMessages');
+    if (msgs.querySelector('.empty')) msgs.innerHTML = '';
+
+    // User bubble
+    msgs.insertAdjacentHTML('beforeend',
+      `<div class="msg-user">${q}</div>`);
+
+    // Thinking bubble
+    const thinkId = 'think-' + Date.now();
+    msgs.insertAdjacentHTML('beforeend', `
+      <div class="msg-thinking" id="${thinkId}">
+        <div class="dots"><span></span><span></span><span></span></div>
+        Thinking…
+      </div>`);
+
+    msgs.scrollTop = msgs.scrollHeight;
+    field.value = '';
+    field.style.height = 'auto';
+    document.getElementById('qaSend').disabled = true;
+
+    const d = await api('/api/ask', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: q })
+    });
+
+    document.getElementById(thinkId)?.remove();
+    document.getElementById('qaSend').disabled = false;
+
+    if (d.error) {
+      msgs.insertAdjacentHTML('beforeend', `
+        <div class="msg-ai">
+          <div class="msg-ai-body" style="color:var(--red)">❌ ${d.error}</div>
+        </div>`);
+    } else {
+      // Highlight [Page X] citations inline
+      const highlighted = (d.answer || '')
+        .replace(/\[Pages?\s*([\d\s,\-]+)\]/gi, '<span class="cite">[Page $1]</span>');
+
+      msgs.insertAdjacentHTML('beforeend', `
+        <div class="msg-ai">
+          <div class="msg-ai-body">${highlighted}</div>
+          <div class="msg-ai-footer">
+            <span>📎 Pages: <b>${d.cited_pages?.length ? d.cited_pages.join(', ') : '—'}</b></span>
+            <span>🤖 <b>${d.model || 'llama'}</b></span>
+          </div>
+        </div>`);
+
+      qaCount++;
+      document.getElementById('qaCount').textContent = qaCount;
+      document.getElementById('statQA').textContent  = qaCount;
+
+      // Save to history
+      qaHistory.push({ question: q, answer: d.answer, pages: d.cited_pages });
+    }
+    msgs.scrollTop = msgs.scrollHeight;
+  }
+
+  // ── Export ───────────────────────────────────────────────
+  function buildExport(d) {
+    document.getElementById('exportContent').innerHTML = `
+      <div class="export-grid">
+
+        <div class="export-card">
+          <h3>📊 Dashboard JSON</h3>
+          <p>Export the full structured analysis including all risks, dates, stakeholders, and clauses as a JSON file.</p>
+          <button class="btn btn-cyan" onclick="downloadJSON(dashData, 'dashboard.json')">⬇ Download dashboard.json</button>
+        </div>
+
+        <div class="export-card">
+          <h3>💬 Q&A History JSON</h3>
+          <p>Export all your questions and AI answers with page citations as a JSON file.</p>
+          <button class="btn btn-purple" onclick="downloadJSON(qaHistory, 'qa_history.json')">⬇ Download qa_history.json</button>
+        </div>
+
+        <div class="export-card">
+          <h3>📄 Full Report (Text)</h3>
+          <p>Download a human-readable plain-text report combining the summary, dashboard, and all Q&A.</p>
+          <button class="btn btn-ghost" onclick="downloadReport()">⬇ Download report.txt</button>
+        </div>
+
+        <div class="export-card">
+          <h3>📋 Copy Summary</h3>
+          <p>Copy the document summary to your clipboard — useful for adding to your portfolio write-up.</p>
+          <button class="btn btn-ghost" onclick="copySummary()">📋 Copy to clipboard</button>
+        </div>
+
+      </div>`;
+  }
+
+  function downloadJSON(data, filename) {
+    if (!data) { toast('⚠️ No data yet — run analysis first.'); return; }
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: filename });
+    a.click(); URL.revokeObjectURL(a.href);
+    toast(`✅ ${filename} downloaded!`);
+  }
+
+  function downloadReport() {
+    if (!dashData) { toast('⚠️ Run dashboard first.'); return; }
+    let txt = '=== RAG DOCUMENT ANALYST REPORT ===\n';
+    txt += `Generated: ${new Date().toLocaleString()}\n\n`;
+    txt += `SUMMARY\n${'─'.repeat(40)}\n${dashData.document_summary}\n\n`;
+
+    txt += `RISKS (${(dashData.risks||[]).length})\n${'─'.repeat(40)}\n`;
+    (dashData.risks||[]).forEach(r => txt += `[${r.severity}] ${r.description} (Page ${r.page})\n`);
+
+    txt += `\nKEY DATES (${(dashData.dates||[]).length})\n${'─'.repeat(40)}\n`;
+    (dashData.dates||[]).forEach(d => txt += `${d.date} — ${d.event} (Page ${d.page})\n`);
+
+    txt += `\nSTAKEHOLDERS (${(dashData.stakeholders||[]).length})\n${'─'.repeat(40)}\n`;
+    (dashData.stakeholders||[]).forEach(s => txt += `${s.name} — ${s.role} (Page ${s.page})\n`);
+
+    txt += `\nKEY CLAUSES (${(dashData.key_clauses||[]).length})\n${'─'.repeat(40)}\n`;
+    (dashData.key_clauses||[]).forEach(c => txt += `${c.clause}: ${c.summary} (Page ${c.page})\n`);
+
+    if (qaHistory.length) {
+      txt += `\nQ&A HISTORY (${qaHistory.length})\n${'─'.repeat(40)}\n`;
+      qaHistory.forEach((qa, i) => {
+        txt += `Q${i+1}: ${qa.question}\nA: ${qa.answer}\nPages: ${(qa.pages||[]).join(', ')||'—'}\n\n`;
+      });
+    }
+
+    const blob = new Blob([txt], { type: 'text/plain' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'rag_report.txt' });
+    a.click(); URL.revokeObjectURL(a.href);
+    toast('✅ Report downloaded!');
+  }
+
+  function copySummary() {
+    if (!dashData?.document_summary) { toast('⚠️ Run dashboard first.'); return; }
+    navigator.clipboard.writeText(dashData.document_summary).then(() => toast('✅ Summary copied!'));
+  }
+</script>
+</body>
+</html>

@@ -92,11 +92,9 @@ PDF → Extract text page-by-page → Build [PAGE N] context
 
 ## 🛠️ Tech Stack
 
-- **AI:** Google Gemini 1.5 Flash (Free)
+- **AI:** Groq (Free)
 - **Backend:** Python + Flask
 - **PDF:** PyPDF2
 - **Frontend:** HTML/CSS/JS
 
 ---
-
-*Internship*
